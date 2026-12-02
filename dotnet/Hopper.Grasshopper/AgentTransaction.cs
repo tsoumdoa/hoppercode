@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Grasshopper.Kernel;
 using Grasshopper;
 using Hopper.Core.Operations;
@@ -16,7 +17,12 @@ namespace rhino_zmq_poc
         private static bool _completing;
         public static void ObserveSaved(GH_Document document) { if (!_completing && State.IsBoundTo(document)) AbandonActive(); }
         public static void ObservePathChanged(GH_Document document) { if (State.IsBoundTo(document)) AbandonActive(); }
-        public static void BeforeMutation() { Reconcile(); _managedMutation = true; }
+        public static void PrepareOperation(JsonElement args, bool mutates)
+        {
+            Reconcile();
+            DocumentSession.ValidateSegment("grasshopper", args);
+            if (mutates) _managedMutation = true;
+        }
         public static void AfterMutation() { if (_boundDocument != null && State.IsActive) { _lastAgentSnapshot = DocumentSnapshots.Serialize(_boundDocument); _lastPath = _boundDocument.FilePath; if (_lastAgentSnapshot == null) AbandonActive(); } _managedMutation = false; }
         public static void Reconcile() {
             if (!State.IsActive || _managedMutation) return;
