@@ -139,12 +139,12 @@ namespace rhino_zmq_poc
             var mutationStarted = false;
             try
             {
-                if (MutationOperations.Contains(request.Operation)
+                var mutates = MutationOperations.Contains(request.Operation);
+                if (mutates
                     && request.Operation is not (RpcOperation.commitAgentTransaction or RpcOperation.cancelAgentTransaction))
                     DocumentSession.EnsureRhinoDocumentReady?.Invoke();
-                AgentTransaction.Reconcile();
-                DocumentSession.ValidateSegment("grasshopper", request.Args);
-                if (MutationOperations.Contains(request.Operation)) { AgentTransaction.BeforeMutation(); mutationStarted = true; }
+                AgentTransaction.PrepareOperation(request.Args, mutates);
+                mutationStarted = mutates;
                 if (QueryOperations.Contains(request.Operation))
                 {
                     if (!_queries.TryDispatch(
