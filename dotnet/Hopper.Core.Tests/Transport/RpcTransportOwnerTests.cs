@@ -363,17 +363,6 @@ public sealed class RpcTransportOwnerTests
         }
     }
 
-    private static void WaitUntil(Func<bool> condition)
-    {
-        var timeout = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (timeout.Elapsed >= TimeSpan.FromSeconds(2))
-                throw new TimeoutException("Condition was not met before the test timeout.");
-            Thread.Sleep(5);
-        }
-    }
-
     private static void AssertEventuallyBindable<TSocket>(Func<TSocket> createSocket, string endpoint)
         where TSocket : NetMQSocket
     {
