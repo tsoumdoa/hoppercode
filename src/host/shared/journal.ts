@@ -38,6 +38,9 @@ function canonical(value: unknown): string {
 	}
 	throw new Error("Journal payload must contain only JSON values");
 }
+function requestPayloadHash(payload: unknown): string {
+	return createHash("sha256").update(canonical(payload)).digest("hex");
+}
 function required(value: string): string {
 	if (typeof value !== "string" || !value.trim())
 		throw new Error("Journal IDs must be nonempty strings");
@@ -150,20 +153,17 @@ export class TaskJournal {
 		this.browserHistory.append(this.db.prepare("SELECT * FROM events WHERE id=?").get(id)!);
 		return id;
 	}
-	lookupRequest<T>(requestId: string, payload: unknown): T | undefined {
-		return this.findRequest<T>(requestId, payload);
-	}
-
 	findRequest<T>(requestId: string, payload: unknown): T | undefined {
 		required(requestId);
+		return this.readRequestReceipt<T>(requestId, () => requestPayloadHash(payload));
+	}
+
+	private readRequestReceipt<T>(requestId: string, getHash: () => string): T | undefined {
 		const prior = this.db
 			.prepare("SELECT hash,receipt FROM requests WHERE id=?")
 			.get(requestId);
 		if (!prior) return undefined;
-		if (
-			prior.hash !==
-			createHash("sha256").update(canonical(payload)).digest("hex")
-		)
+		if (prior.hash !== getHash())
 			throw new Error("Request ID conflicts with a different payload");
 		const receipt = JSON.parse(String(prior.receipt));
 		if (receipt?.deleted) throw new Error("Thread was deleted; this request cannot be replayed");
@@ -172,18 +172,10 @@ export class TaskJournal {
 
 	private request<T>(requestId: string, payload: unknown, work: () => T): T {
 		required(requestId);
-		const hash = createHash("sha256").update(canonical(payload)).digest("hex");
+		const hash = requestPayloadHash(payload);
 		return this.transaction(() => {
-			const prior = this.db
-				.prepare("SELECT * FROM requests WHERE id=?")
-				.get(requestId);
-			if (prior) {
-				if (prior.hash !== hash)
-					throw new Error("Request ID conflicts with a different payload");
-				const receipt = JSON.parse(String(prior.receipt));
-				if (receipt?.deleted) throw new Error("Thread was deleted; this request cannot be replayed");
-				return receipt as T;
-			}
+			const prior = this.readRequestReceipt<T>(requestId, () => hash);
+			if (prior !== undefined) return prior;
 			const receipt = work();
 			this.db
 				.prepare("INSERT INTO requests VALUES (?,?,?)")

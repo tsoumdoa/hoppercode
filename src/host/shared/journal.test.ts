@@ -52,6 +52,7 @@ describe("shared task journal foundation", () => {
 		const identity = f.journal.identity;
 		const receipt = f.journal.accept(submission());
 		expect(f.reopen().identity).toBe(identity);
+		expect(f.journal.findRequest("request", submission())).toEqual(receipt);
 		expect(f.journal.accept(submission())).toEqual(receipt);
 		expect(() =>
 			f.journal.accept({ ...submission(), text: "Different" }),
@@ -313,6 +314,7 @@ it("deletes child logs and session files without deleting other threads or repla
 		other.conversationId,
 	]);
 	expect(() => reopened.accept(input)).toThrow(/deleted/);
+	expect(() => reopened.findRequest(input.requestId, input)).toThrow(/deleted/);
 	// Retrying the completed purge must not include a newly archived thread.
 	reopened.manageConversation("archive-other-again", other.conversationId, "archive_conversation");
 	reopened.purgeArchivedConversations("delete", ["conversation"], null);
