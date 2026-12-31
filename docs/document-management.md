@@ -48,7 +48,7 @@ A lost mutation response blocks dependent edits and cancellation until retained 
 
 ### Modified state and undo
 
-Grasshopper does not set the modified flag when code changes a pivot, so `moveComponent` sets it. It uses whole-pixel positions and does nothing if the object is already there. A transaction records one undo step for all its edits; outside a transaction, `moveComponent` records its own. Component ports and groups are rejected because Grasshopper positions them itself.
+Grasshopper does not set the modified flag when code changes a pivot, so `moveComponent` sets it. It rounds positions down to whole pixels, does nothing if the object is already at the requested or rounded position, and rejects coordinates beyond ±16777216. A transaction records one undo step for all its edits; outside a transaction, `moveComponent` records its own. Component ports and groups are rejected because Grasshopper positions them itself.
 
 ### Plugins that edit a definition while it saves
 

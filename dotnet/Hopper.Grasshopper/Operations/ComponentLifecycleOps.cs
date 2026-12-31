@@ -42,10 +42,14 @@ namespace rhino_zmq_poc
             if (obj.Attributes?.IsTopLevel != true || obj is Grasshopper.Kernel.Special.GH_Group)
                 return $"moveComponent error: Grasshopper positions '{param.TargetId}' automatically; move its component or group members instead";
 
-            // Use whole pixels, as Grasshopper's component layout does. Throws before any change if out of range.
-            System.Drawing.PointF target = new System.Drawing.Point(
-                checked((int)Math.Floor(param.Position.X)),
-                checked((int)Math.Floor(param.Position.Y)));
+            // Beyond 2^24 a float pivot cannot hold every whole pixel.
+            const double limit = 1 << 24;
+            if (Math.Abs(param.Position.X) > limit || Math.Abs(param.Position.Y) > limit)
+                return $"moveComponent error: position must be within +/-{limit} on each axis";
+
+            // Use whole pixels, as Grasshopper's component layout does.
+            var target = new System.Drawing.PointF(
+                (float)Math.Floor(param.Position.X), (float)Math.Floor(param.Position.Y));
             // Some objects keep a fractional position; asking for that same position is not a move.
             var requested = new System.Drawing.PointF((float)param.Position.X, (float)param.Position.Y);
             if (obj.Attributes.Pivot == requested)
