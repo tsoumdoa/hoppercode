@@ -223,12 +223,12 @@ public abstract class DocumentService<T> where T : class
         WrittenStamp = null;
         if (!Write(doc, path)) throw new DocumentOperationException("NATIVE_WRITE_FAILED", "Native writer reported failure.");
         effects[^1] = new("save", Id(doc), path, true);
-        _files[Id(doc)] = (PathOf(doc), DocumentFiles.Stamp(PathOf(doc)));
-        var rewritten = WrittenStamp != null && WrittenStamp != DocumentFiles.Stamp(path);
-        string afterWrite;
-        try { afterWrite = TransitionFingerprint(doc); }
-        catch { MarkModified(doc); throw; } // Unverifiable content must not look saved.
-        if (rewritten || beforeWrite != afterWrite) {
+        bool changed;
+        try {
+            _files[Id(doc)] = (PathOf(doc), DocumentFiles.Stamp(PathOf(doc)));
+            changed = WrittenStamp != null && WrittenStamp != DocumentFiles.Stamp(path) || beforeWrite != TransitionFingerprint(doc);
+        } catch { MarkModified(doc); throw; } // Unverifiable content must not look saved.
+        if (changed) {
             // HopperWire restyles wires on save, then saves again before Write returns.
             if (!Modified(doc) && PathOf(doc) == path && FileHoldsLiveContent(doc, path)) {
                 effects[^1] = new("save", Id(doc), path, true, "A native callback changed the document during the save and saved those changes to the same file.");
