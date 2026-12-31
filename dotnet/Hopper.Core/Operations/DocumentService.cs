@@ -18,6 +18,9 @@ public abstract class DocumentService<T> where T : class
     protected abstract string Fingerprint(T document);
     // Persisted content only: native overrides exclude path/dirty changes caused by a successful write.
     protected virtual string TransitionFingerprint(T document) => Fingerprint(document);
+    // Proves that a callback which edited the document during a save also wrote those edits. Unproven means unsaved.
+    protected virtual bool FileHoldsLiveContent(T document, string path) => false;
+    protected virtual void EndSegmentAfterExternalSave(T document) { }
     protected abstract object? Settings(T document);
     protected abstract void FinishSegment();
     protected abstract T Create(string? template);
@@ -43,6 +46,16 @@ public abstract class DocumentService<T> where T : class
             DocumentSession.Digest(Id(doc) + "|" + path + "|" + Modified(doc) + "|" + Fingerprint(doc)), Settings(doc), HopperInitialized(doc));
     }
     public void ObserveNativeSave(T doc) { var path = PathOf(doc); _files[Id(doc)] = (path, DocumentFiles.Stamp(path)); }
+    /// <summary>
+    /// Takes the state carried by the event. The live flag can already be dirty again when an
+    /// earlier subscriber, such as HopperWire, edits the document in response to the same save.
+    /// </summary>
+    public void ObserveModifiedChanged(T doc, bool modified)
+    {
+        if (modified) return;
+        EndSegmentAfterExternalSave(doc);
+        ObserveNativeSave(doc);
+    }
     public object List() => new { documents = Documents.Select(Describe).ToArray(), activeDocumentId = Active == null ? null : Id(Active), capabilities = Capabilities,
         lifecycleInstanceId = DocumentSession.LifecycleInstanceId, transaction = DocumentSession.Segment(Kind) };
     public OperationResultV2 Execute(RpcOperation operation, JsonElement args)
@@ -209,6 +222,11 @@ public abstract class DocumentService<T> where T : class
         effects[^1] = new("save", Id(doc), path, true);
         _files[Id(doc)] = (PathOf(doc), DocumentFiles.Stamp(PathOf(doc)));
         if (beforeWrite != TransitionFingerprint(doc)) {
+            // HopperWire restyles wires on save, then saves again before Write returns.
+            if (!Modified(doc) && DocumentFiles.Same(path, PathOf(doc)) && FileHoldsLiveContent(doc, path)) {
+                effects[^1] = new("save", Id(doc), path, true, "A native callback changed the document during the save and saved those changes to the same file.");
+                return;
+            }
             MarkModified(doc);
             throw new DocumentOperationException("DOCUMENT_CHANGED", "The file was saved, but a native callback changed document content during the write. Inspect it again before closing or replacing it.");
         }

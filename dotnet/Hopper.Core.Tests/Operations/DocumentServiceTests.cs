@@ -161,10 +161,42 @@ public sealed class DocumentServiceTests : IDisposable
         Assert.Equal(0, service.Closes); Assert.Same(target, service.Current); Assert.True(target.Dirty);
         Assert.Contains(response.GetProperty("effects").EnumerateArray(), e => e.GetProperty("stage").GetString() == "save" && e.GetProperty("completed").GetBoolean());
     }
+    [Fact] public void SaveSucceedsWhenCallbackSavesItsOwnEdits()
+    {
+        var service = new FakeService(); var target = service.Add(null, true); var observed = service.Describe(target);
+        service.OnWrite = () => { target.Revision++; service.WriteNative(target); };
+        var response = Manage(service, new { action = "saveAs", documentId = observed.DocumentId, expectedStateToken = observed.StateToken, path = FilePath("callback-resave") });
+        Assert.True(response.GetProperty("ok").GetBoolean()); Assert.False(target.Dirty);
+        Assert.Equal(service.Describe(target).StateToken, response.GetProperty("document").GetProperty("stateToken").GetString());
+        observed = service.Describe(target); service.OnWrite = null;
+        response = Manage(service, new { action = "save", documentId = observed.DocumentId, expectedStateToken = observed.StateToken });
+        Assert.True(response.GetProperty("ok").GetBoolean());
+    }
+    [Fact] public void CallbackEditAfterItsOwnSaveIsStillReportedAsUnsaved()
+    {
+        var service = new FakeService(); var target = service.Add(null, true); var observed = service.Describe(target);
+        service.OnWrite = () => { target.Revision++; service.WriteNative(target); target.Revision++; };
+        var response = Manage(service, new { action = "close", documentId = observed.DocumentId, expectedStateToken = observed.StateToken, onUnsaved = "save", savePath = FilePath("callback-late-edit") });
+        Assert.Equal("DOCUMENT_CHANGED", response.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
+    }
+    [Fact] public void BackgroundSaveIsObservedWhenAnEarlierSubscriberDirtiesTheDocumentAgain()
+    {
+        var path = FilePath("background"); File.WriteAllText(path, "old");
+        var service = new FakeService(); var target = service.Add(path, true); service.Describe(target);
+        service.Add(null, false); // Another document is active, so HopperWire cannot save its follow-up edit.
+        service.WriteNative(target); target.Revision++; target.Dirty = true;
+        service.ObserveModifiedChanged(target, modified: false);
+        Assert.Equal(1, service.ExternalSaves);
+        var observed = service.Describe(target);
+        var response = Manage(service, new { action = "save", documentId = observed.DocumentId, expectedStateToken = observed.StateToken });
+        Assert.True(response.GetProperty("ok").GetBoolean()); Assert.False(target.Dirty);
+    }
     private sealed class FakeDoc { public string Id = Guid.NewGuid().ToString(); public string? Path; public bool Dirty; public int Revision; public bool Initialized; }
     private sealed class FakeService : DocumentService<FakeDoc>
     {
-        private readonly List<FakeDoc> _documents = new(); public FakeDoc? Current; public int Boundaries; public int Writes; public bool FailClose; public int Creates; public int Closes; public Action? OnFinish; public Action? OnWrite;
+        private readonly List<FakeDoc> _documents = new(); public FakeDoc? Current; public int Boundaries; public int Writes; public bool FailClose; public int Creates; public int Closes; public Action? OnFinish; public Action? OnWrite; public int ExternalSaves;
+        public void WriteNative(FakeDoc doc) { File.WriteAllText(doc.Path!, "saved " + doc.Revision); doc.Dirty = false; }
         public FakeDoc Add(string? path, bool dirty) { var doc = new FakeDoc { Path = path, Dirty = dirty }; _documents.Add(doc); Current = doc; return doc; }
         protected override string Kind => "rhino";
         protected override IEnumerable<FakeDoc> Documents => _documents;
@@ -176,13 +208,15 @@ public sealed class DocumentServiceTests : IDisposable
         protected override void InitializeHopper(FakeDoc doc) => doc.Initialized = true;
         protected override void MarkModified(FakeDoc doc) => doc.Dirty = true;
         protected override string Fingerprint(FakeDoc doc) => doc.Revision.ToString();
+        protected override bool FileHoldsLiveContent(FakeDoc doc, string path) => File.ReadAllText(path) == "saved " + doc.Revision;
+        protected override void EndSegmentAfterExternalSave(FakeDoc doc) => ExternalSaves++;
         protected override object Settings(FakeDoc doc) => new { units = "Millimeters" };
         protected override void FinishSegment() { Boundaries++; OnFinish?.Invoke(); }
         protected override bool ReplacesActive => true;
         protected override FakeDoc Create(string? template) { Creates++; _documents.Clear(); return Add(null, false); }
         protected override FakeDoc Open(string path) { _documents.Clear(); return Add(path, false); }
         protected override void Activate(FakeDoc doc) => Current = doc;
-        protected override bool Write(FakeDoc doc, string path) { Writes++; File.WriteAllText(path, "saved"); doc.Path = path; doc.Dirty = false; OnWrite?.Invoke(); return true; }
+        protected override bool Write(FakeDoc doc, string path) { Writes++; doc.Path = path; WriteNative(doc); OnWrite?.Invoke(); return true; }
         protected override void Close(FakeDoc doc) { Closes++; if (FailClose) throw new Exception("Simulated close failure"); _documents.Remove(doc); Current = _documents.FirstOrDefault(); }
     }
 }
