@@ -38,6 +38,15 @@ throwaway model:
 
 - Save, close, and reopen a `.3dm` and a `.gh` or `.ghx` file; verify their contents.
 - Run a Python or C# edit and undo it; verify that the original geometry returns.
+- Move a component with `moveComponent`, save, undo, save again, then redo. Verify both
+  replays restore the expected position and mark the document modified. Repeat with
+  the move inside a committed agent transaction.
+- With HopperWire Auto enabled, move components so wire styles change and save through
+  Hopper. After idle, verify the new styles on disk and a clean document.
+- Repeat while starting another Grasshopper agent transaction immediately after the
+  save, before idle. With both updated plugins, the new transaction should remain
+  active and the idle update should be skipped. Commit and save again to catch up.
+  A transaction in a different document should not suppress the update.
 - Attempt a failing graph edit; verify that it leaves the existing canvas intact.
 
 The automated suite does not verify Rhino's native save callbacks or undo behavior.

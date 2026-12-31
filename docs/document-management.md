@@ -46,6 +46,20 @@ Rhino's native save/open/close/activation/Undo/Redo callbacks finish or abandon 
 
 A lost mutation response blocks dependent edits and cancellation until retained operation lookup returns a terminal result and the native segment query succeeds. A host restart invalidates the old host attachment and execution ownership. There is no exactly-once guarantee across a host crash.
 
+### Modified state and undo
+
+Grasshopper does not set the modified flag when code changes a pivot, so `moveComponent` sets it. It rounds positions down to whole pixels, does nothing if the object is already at the requested or rounded position, and rejects coordinates beyond ±16777216. A transaction records one undo step for all its edits; outside a transaction, `moveComponent` records its own. Component ports and groups are rejected because Grasshopper positions them itself.
+
+### Plugins that edit a definition while it saves
+
+A plugin may edit a definition in response to a save. In HopperWire 0.7.2, Auto mode restyles wires when a save completes. If anything changed, it asks Grasshopper to save the active definition again. That second save runs inside the first one's `ModifiedChanged` event, before Hopper's write returns.
+
+- Hopper accepts the save when the document is clean, still has the same path, and its content matches the file read back from disk. The save effect then carries a message about the extra write. In every other case it reports `DOCUMENT_CHANGED` and leaves the document marked as unsaved. A `.ghx` file can fall into this group because XML may normalize line endings; saving again succeeds once the wires are settled.
+- The file is also read back when a callback wrote it again but left the document as it was, so different content on disk cannot pass as saved.
+- Grasshopper silently leaves out a component whose serialization throws. Hopper refuses such a save with `STATE_VALIDATION_UNAVAILABLE` before it writes the file. It cannot detect a component that serializes in memory but throws only when Grasshopper writes the file, or one inside a cluster.
+- HopperWire cannot save a definition that is not active. Hopper then reports `DOCUMENT_CHANGED` and the wire edits stay unsaved until the next save.
+- Hopper reads the modified state from the event, not from the document, because an earlier subscriber may already have changed it. It therefore records each native save that clears the modified flag and ends any transaction bound to that definition. Grasshopper raises no event when an already clean definition is saved again, so Hopper does not see that save.
+
 ## Settings interpretation
 
 The native `getSettings` handler reads settings without activating a document, modifying a file, or running a Grasshopper solution. The shared host can activate the task's captured document before dispatching the tool, as it does for other native calls. Model and layout units remain separate. Relative tolerance is the native dimensionless ratio; the Properties UI displays ratio multiplied by 100 as a percentage. Angle tolerance includes explicitly labeled radians and degrees. Display precision does not replace computational tolerance.

@@ -21,11 +21,13 @@ namespace rhino_zmq_poc
         protected override void Internal_Undo(GH_Document doc)
         {
             DocumentSnapshots.Apply(doc, _undoBytes);
+            doc.Modified();
         }
 
         protected override void Internal_Redo(GH_Document doc)
         {
             DocumentSnapshots.Apply(doc, _redoBytes);
+            doc.Modified();
         }
     }
 }

@@ -33,19 +33,52 @@ namespace rhino_zmq_poc
             return $"deleteComponent: removed ({param.TargetId})";
         }
 
+        // Native pivot replay leaves a saved document clean. Limit the correction to
+        // our own move records. Grasshopper reuses Object_Undo for redo.
+        private sealed class MoveUndoAction : Grasshopper.Kernel.Undo.Actions.GH_PivotAction
+        {
+            public MoveUndoAction(IGH_DocumentObject obj) : base(obj) { }
+
+            protected override void Object_Undo(GH_Document doc, IGH_DocumentObject obj)
+            {
+                base.Object_Undo(doc, obj);
+                doc.Modified();
+            }
+        }
+
         public static string MoveComponent(GH_Document doc, MoveComponentParams param)
         {
             if (!OpHelpers.TryResolveTarget(doc, param.TargetId, out var obj, out var err))
                 return $"moveComponent error: {err}";
 
-            obj.Attributes.Pivot = new System.Drawing.PointF(
-                (float)param.Position.X,
-                (float)param.Position.Y);
+            // Grasshopper lays out component ports and groups itself, so a move would not last.
+            if (obj.Attributes?.IsTopLevel != true || obj is Grasshopper.Kernel.Special.GH_Group)
+                return $"moveComponent error: Grasshopper positions '{param.TargetId}' automatically; move its component or group members instead";
 
-            obj.Attributes?.ExpireLayout();
-            obj.OnDisplayExpired(true);
+            // Beyond 2^24 a float pivot cannot hold every whole pixel.
+            const double limit = 1 << 24;
+            if (Math.Abs(param.Position.X) > limit || Math.Abs(param.Position.Y) > limit)
+                return $"moveComponent error: position must be within +/-{limit} on each axis";
 
-            return $"moveComponent: moved ({param.TargetId}) to ({param.Position.X}, {param.Position.Y})";
+            // Use whole pixels, as Grasshopper's component layout does.
+            var target = new System.Drawing.PointF(
+                (float)Math.Floor(param.Position.X), (float)Math.Floor(param.Position.Y));
+            // Some objects keep a fractional position; asking for that same position is not a move.
+            var requested = new System.Drawing.PointF((float)param.Position.X, (float)param.Position.Y);
+            if (obj.Attributes.Pivot == requested)
+                target = requested;
+            if (obj.Attributes.Pivot != target)
+            {
+                // A transaction records the whole turn as one undo step.
+                if (!AgentTransaction.IsBoundTo(doc))
+                    doc.UndoUtil.RecordEvent("Move component", new MoveUndoAction(obj));
+                obj.Attributes.Pivot = target;
+                obj.Attributes.ExpireLayout();
+                doc.IsModified = true; // Grasshopper does not set this for a pivot change.
+                obj.OnDisplayExpired(true);
+            }
+
+            return $"moveComponent: moved ({param.TargetId}) to ({target.X}, {target.Y})";
         }
 
         public static void AddScriptInputParam(GH_Component comp, string name, IGH_Param param = null, string access = null, string dataMapping = null, bool? simplify = null, bool? reverse = null, string typeHint = null, int? insertIndex = null)

@@ -111,6 +111,14 @@ describe("Rhino package verifier", () => {
 		}
 	});
 
+	it("rejects drawing assemblies that Rhino supplies", async () => {
+		for (const path of ["System.Drawing.Common.dll", "runtimes/win-x64/lib/net8.0/Microsoft.Win32.SystemEvents.dll"]) {
+			const stage = await minimalStage("win-x64");
+			await fixtureFile(stage, path, pe("x86", true));
+			await expect(verifyRhinoPackage({ target: "win-x64", stage, quiet: true })).rejects.toThrow(`${path}: rhino-drawing-assembly`);
+		}
+	});
+
 	it("rejects symbolic links", async () => {
 		const stage = await minimalStage("mac-arm64");
 		await symlink(join(stage, "manifest.yml"), join(stage, "runtime", "host", "dist", "linked.js"));

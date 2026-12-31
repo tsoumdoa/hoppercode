@@ -31,7 +31,7 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
         if (!_handles.TryGetValue(doc, out var id)) {
             _handles[doc] = id = Guid.NewGuid().ToString("N");
             GH_Document.FilePathChangedEventHandler pathChanged = (_, _) => AgentTransaction.ObservePathChanged(doc);
-            GH_Document.ModifiedChangedEventHandler modified = (_, _) => { if (!doc.IsModified) { AgentTransaction.ObserveSaved(doc); ObserveNativeSave(doc); } };
+            GH_Document.ModifiedChangedEventHandler modified = (_, e) => ObserveModifiedChanged(doc, e.Modified);
             GH_Document.UndoStateChangedEventHandler undo = (_, _) => AgentTransaction.AbandonExternal(doc);
             doc.FilePathChanged += pathChanged; doc.ModifiedChanged += modified; doc.UndoStateChanged += undo;
             _unsubscribe[doc] = () => { doc.FilePathChanged -= pathChanged; doc.ModifiedChanged -= modified; doc.UndoStateChanged -= undo; };
@@ -43,6 +43,7 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
     protected override string? PathOf(GH_Document doc) => doc.FilePath;
     protected override bool Modified(GH_Document doc) => doc.IsModified;
     protected override void MarkModified(GH_Document doc) => doc.IsModified = true;
+    protected override void EndSegmentAfterExternalSave(GH_Document doc) => AgentTransaction.ObserveSaved(doc);
     protected override string Fingerprint(GH_Document doc)
     {
         var bytes = DocumentSnapshots.Serialize(doc) ?? throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "Cannot serialize all persisted Grasshopper document state.");
@@ -50,15 +51,40 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
     }
     protected override string TransitionFingerprint(GH_Document doc)
     {
+        return Convert.ToHexString(SHA256.HashData(TransitionContent(LiveArchive(doc))));
+    }
+    protected override bool FileHoldsLiveContent(GH_Document doc, string path)
+    {
+        try {
+            var saved = new GH_IO.Serialization.GH_Archive();
+            if (!saved.ReadFromFile(path)) return false;
+            saved.GetRootNode.RemoveChunk("Thumbnail"); // Added by the file writer, not by the document.
+            // Reading normalizes values such as null strings, so give the live content the same round trip.
+            var live = new GH_IO.Serialization.GH_Archive();
+            return live.Deserialize_Binary(TransitionContent(LiveArchive(doc, path)))
+                && live.Serialize_Binary().AsSpan().SequenceEqual(TransitionContent(saved));
+        } catch { return false; } // The caller then reports the document as unsaved.
+    }
+    private static GH_IO.Serialization.GH_Archive LiveArchive(GH_Document doc, string? path = null)
+    {
         var archive = new GH_IO.Serialization.GH_Archive();
+        if (path != null) archive.Path = path; // Some components, such as Image Sampler, write extra data when saved to a file.
         if (!archive.AppendObject(doc, "Definition"))
             throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "Cannot serialize Grasshopper document content.");
+        // Grasshopper drops an object whose Write throws, yet still reports success.
+        var objects = archive.GetRootNode.FindChunk("Definition")?.FindChunk("DefinitionObjects");
+        if (objects == null || objects.ChunkCount != objects.GetInt32("ObjectCount"))
+            throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "A component cannot be serialized, so saving would lose it. Fix or remove that component first.");
+        return archive;
+    }
+    private static byte[] TransitionContent(GH_IO.Serialization.GH_Archive archive)
+    {
         // SaveAs updates the persisted filename here. Ignore only that derived
         // metadata when detecting content changes made by callbacks during a save.
         var properties = archive.GetRootNode.FindChunk("Definition")?.FindChunk("DefinitionProperties") as GH_IO.Serialization.GH_Chunk
             ?? throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "Grasshopper definition properties are unavailable.");
         properties.RemoveItem("Name");
-        return Convert.ToHexString(SHA256.HashData(archive.Serialize_Binary()));
+        return archive.Serialize_Binary();
     }
     protected override object Settings(GH_Document doc)
     {
@@ -147,6 +173,7 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
         var before = TransitionFingerprint(doc);
         var io = new GH_DocumentIO { Document = doc };
         if (!io.SaveQuiet(path)) return false;
+        WrittenStamp = DocumentFiles.Stamp(path);
         doc.FilePath = path;
         try { doc.IsModified = before != TransitionFingerprint(doc); }
         catch { doc.IsModified = true; throw; }

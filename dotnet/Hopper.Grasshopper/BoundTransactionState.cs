@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 
 namespace rhino_zmq_poc
@@ -10,8 +11,11 @@ namespace rhino_zmq_poc
         where TDocument : class
         where TSnapshot : class
     {
-        private TDocument _document;
-        private TSnapshot _snapshot;
+        // HopperWire defers idle writes on this document until the next explicit save.
+        // Keep a weak identity only: no plugin dependency, persisted state or document root.
+        private const string ActiveDocumentKey = "tsoumdoa.hoppercode.active-transaction.v1";
+        private TDocument? _document;
+        private TSnapshot? _snapshot;
 
         public bool IsActive => _document != null;
 
@@ -22,11 +26,12 @@ namespace rhino_zmq_poc
         {
             _document = document ?? throw new ArgumentNullException(nameof(document));
             _snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+            AppDomain.CurrentDomain.SetData(ActiveDocumentKey, new WeakReference(document));
         }
 
         public TResult Complete<TResult>(Func<TDocument, TSnapshot, TResult> completion)
         {
-            if (!IsActive)
+            if (_document == null || _snapshot == null)
                 throw new InvalidOperationException("No transaction is active.");
             if (completion == null)
                 throw new ArgumentNullException(nameof(completion));
@@ -39,6 +44,7 @@ namespace rhino_zmq_poc
             }
             finally
             {
+                AppDomain.CurrentDomain.SetData(ActiveDocumentKey, null);
                 _document = null;
                 _snapshot = null;
             }

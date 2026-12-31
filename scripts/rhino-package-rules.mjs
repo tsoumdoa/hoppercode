@@ -33,10 +33,8 @@ const ROOT_RUNTIME_FILES = new Set([
 	"LICENSE",
 	"Microsoft.Bcl.AsyncInterfaces.dll",
 	"Microsoft.Extensions.ObjectPool.dll",
-	"Microsoft.Win32.SystemEvents.dll",
 	"NaCl.dll",
 	"NetMQ.dll",
-	"System.Drawing.Common.dll",
 	"System.Private.ServiceModel.dll",
 	"System.Security.Cryptography.Pkcs.dll",
 	"System.Security.Cryptography.Xml.dll",
@@ -74,6 +72,11 @@ export const PACKAGE_DENY_RULES = Object.freeze([
 		id: "retired-host-assembly",
 		description: "the Rhino host is part of Hopper.Rhino.rhp and must not ship as a separate assembly",
 		test: (path) => /(^|\/)Hopper\.Rhino\.Host\.dll$/i.test(path),
+	},
+	{
+		id: "rhino-drawing-assembly",
+		description: "Rhino supplies the working System.Drawing.Common and Microsoft.Win32.SystemEvents assemblies",
+		test: (path) => /(^|\/)(System\.Drawing\.Common|Microsoft\.Win32\.SystemEvents)\.dll$/i.test(path),
 	},
 	{
 		id: "tests",

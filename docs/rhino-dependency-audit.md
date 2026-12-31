@@ -53,6 +53,10 @@ File counts are now 6,461 on macOS and 6,462 on Windows. Staged ceilings are 83 
 
 Reproduce the runtime check with `node scripts/smoke-staged-host.mjs <stage>`. Run it on a Windows x64 machine against the Windows package before native release acceptance.
 
+## Drawing assemblies supplied by Rhino
+
+Packages no longer contain `System.Drawing.Common.dll` or `Microsoft.Win32.SystemEvents.dll`. NetMQ 4.0.1.9 referenced them through `System.ServiceModel.Primitives`, `System.Security.Permissions`, and `System.Windows.Extensions`. The copied files were the platform-neutral 5.0.0 builds, which throw `PlatformNotSupportedException`, so they could not serve as a fallback for viewport capture or icons. Rhino supplies the working assemblies. The package verifier rejects either file if it returns.
+
 ## 0.3.1 dependency review
 
 The refreshed macOS production tree contains 60,905,718 bytes of dependencies.
