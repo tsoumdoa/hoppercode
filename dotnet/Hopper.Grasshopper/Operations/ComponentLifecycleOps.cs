@@ -43,9 +43,13 @@ namespace rhino_zmq_poc
                 return $"moveComponent error: Grasshopper positions '{param.TargetId}' automatically; move its component or group members instead";
 
             // Use whole pixels, as Grasshopper's component layout does. Throws before any change if out of range.
-            System.Drawing.PointF target = GH_Convert.ToPoint(new System.Drawing.PointF(
-                (float)param.Position.X,
-                (float)param.Position.Y));
+            System.Drawing.PointF target = new System.Drawing.Point(
+                checked((int)Math.Floor(param.Position.X)),
+                checked((int)Math.Floor(param.Position.Y)));
+            // Some objects keep a fractional position; asking for that same position is not a move.
+            var requested = new System.Drawing.PointF((float)param.Position.X, (float)param.Position.Y);
+            if (obj.Attributes.Pivot == requested)
+                target = requested;
             if (obj.Attributes.Pivot != target)
             {
                 // A transaction records the whole turn as one undo step.
