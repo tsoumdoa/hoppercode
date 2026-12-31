@@ -51,8 +51,10 @@ A lost mutation response blocks dependent edits and cancellation until retained 
 HopperWire's Auto mode restyles wires when a save completes. If anything changed, it asks Grasshopper to save the active definition again. That second save runs inside the first one's `ModifiedChanged` event, before Hopper's write returns.
 
 - Hopper accepts the save when the document is clean, still has the same path, and its content matches the file read back from disk. The save effect then carries a message about the extra write. In every other case it reports `DOCUMENT_CHANGED` and leaves the document marked as unsaved. A `.ghx` file can fall into this group because XML may normalize line endings; saving again succeeds once the wires are settled.
+- The file is also read back when a callback wrote it again but left the document as it was, so different content on disk cannot pass as saved.
+- Grasshopper silently leaves out a component whose serialization throws. Hopper refuses such a save with `STATE_VALIDATION_UNAVAILABLE` before it writes the file.
 - HopperWire cannot save a definition that is not active. Hopper then reports `DOCUMENT_CHANGED` and the wire edits stay unsaved until the next save.
-- Hopper reads the modified state from the event, not from the document, because an earlier subscriber may already have changed it. It therefore records every completed native save and ends any transaction bound to that definition.
+- Hopper reads the modified state from the event, not from the document, because an earlier subscriber may already have changed it. It therefore records each native save that clears the modified flag and ends any transaction bound to that definition. Grasshopper raises no event when an already clean definition is saved again, so Hopper does not see that save.
 
 ## Settings interpretation
 

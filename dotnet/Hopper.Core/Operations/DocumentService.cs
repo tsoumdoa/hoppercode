@@ -20,6 +20,8 @@ public abstract class DocumentService<T> where T : class
     protected virtual string TransitionFingerprint(T document) => Fingerprint(document);
     // Proves that a callback which edited the document during a save also wrote those edits. Unproven means unsaved.
     protected virtual bool FileHoldsLiveContent(T document, string path) => false;
+    // Set by Write before it raises save callbacks, so a callback that writes the file again is noticed.
+    protected string? WrittenStamp { get; set; }
     protected virtual void EndSegmentAfterExternalSave(T document) { }
     protected abstract object? Settings(T document);
     protected abstract void FinishSegment();
@@ -218,17 +220,19 @@ public abstract class DocumentService<T> where T : class
         var beforeWrite = TransitionFingerprint(doc);
         ValidateDestinationBaseline(path, destinations);
         effects.Add(new("save", Id(doc), path, false, "Native write started; inspect file if completion fails."));
+        WrittenStamp = null;
         if (!Write(doc, path)) throw new DocumentOperationException("NATIVE_WRITE_FAILED", "Native writer reported failure.");
         effects[^1] = new("save", Id(doc), path, true);
         _files[Id(doc)] = (PathOf(doc), DocumentFiles.Stamp(PathOf(doc)));
-        if (beforeWrite != TransitionFingerprint(doc)) {
+        var rewritten = WrittenStamp != null && WrittenStamp != DocumentFiles.Stamp(path);
+        if (rewritten || beforeWrite != TransitionFingerprint(doc)) {
             // HopperWire restyles wires on save, then saves again before Write returns.
             if (!Modified(doc) && DocumentFiles.Same(path, PathOf(doc)) && FileHoldsLiveContent(doc, path)) {
                 effects[^1] = new("save", Id(doc), path, true, "A native callback changed the document during the save and saved those changes to the same file.");
                 return;
             }
             MarkModified(doc);
-            throw new DocumentOperationException("DOCUMENT_CHANGED", "The file was saved, but a native callback changed document content during the write. Inspect it again before closing or replacing it.");
+            throw new DocumentOperationException("DOCUMENT_CHANGED", "The file was saved, but a native callback changed the document or its file during the write. Inspect it again before closing or replacing it.");
         }
     }
     protected static string Required(JsonElement args, string key) => Optional(args, key)

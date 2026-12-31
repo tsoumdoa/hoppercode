@@ -180,6 +180,15 @@ public sealed class DocumentServiceTests : IDisposable
         Assert.Equal("DOCUMENT_CHANGED", response.GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
     }
+    [Theory] [InlineData(true)] [InlineData(false)]
+    public void CallbackCannotLeaveOtherContentOnDiskByRestoringTheDocument(bool dirty)
+    {
+        var service = new FakeService(); var target = service.Add(null, true); var observed = service.Describe(target);
+        service.OnWrite = () => { target.Revision++; service.WriteNative(target); target.Revision--; target.Dirty = dirty; };
+        var response = Manage(service, new { action = "close", documentId = observed.DocumentId, expectedStateToken = observed.StateToken, onUnsaved = "save", savePath = FilePath("callback-restore") });
+        Assert.Equal("DOCUMENT_CHANGED", response.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
+    }
     [Fact] public void BackgroundSaveIsObservedWhenAnEarlierSubscriberDirtiesTheDocumentAgain()
     {
         var path = FilePath("background"); File.WriteAllText(path, "old");
@@ -216,7 +225,7 @@ public sealed class DocumentServiceTests : IDisposable
         protected override FakeDoc Create(string? template) { Creates++; _documents.Clear(); return Add(null, false); }
         protected override FakeDoc Open(string path) { _documents.Clear(); return Add(path, false); }
         protected override void Activate(FakeDoc doc) => Current = doc;
-        protected override bool Write(FakeDoc doc, string path) { Writes++; doc.Path = path; WriteNative(doc); OnWrite?.Invoke(); return true; }
+        protected override bool Write(FakeDoc doc, string path) { Writes++; doc.Path = path; WriteNative(doc); WrittenStamp = DocumentFiles.Stamp(path); OnWrite?.Invoke(); return true; }
         protected override void Close(FakeDoc doc) { Closes++; if (FailClose) throw new Exception("Simulated close failure"); _documents.Remove(doc); Current = _documents.FirstOrDefault(); }
     }
 }

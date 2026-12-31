@@ -70,6 +70,10 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
         var archive = new GH_IO.Serialization.GH_Archive();
         if (!archive.AppendObject(doc, "Definition"))
             throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "Cannot serialize Grasshopper document content.");
+        // Grasshopper drops an object whose Write throws, yet still reports success.
+        var objects = archive.GetRootNode.FindChunk("Definition")?.FindChunk("DefinitionObjects");
+        if (objects == null || objects.ChunkCount != objects.GetInt32("ObjectCount"))
+            throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "A component cannot be serialized, so saving would lose it. Fix or remove that component first.");
         return archive;
     }
     private static byte[] TransitionContent(GH_IO.Serialization.GH_Archive archive)
@@ -168,6 +172,7 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
         var before = TransitionFingerprint(doc);
         var io = new GH_DocumentIO { Document = doc };
         if (!io.SaveQuiet(path)) return false;
+        WrittenStamp = DocumentFiles.Stamp(path);
         doc.FilePath = path;
         try { doc.IsModified = before != TransitionFingerprint(doc); }
         catch { doc.IsModified = true; throw; }
