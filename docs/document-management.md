@@ -48,7 +48,7 @@ A lost mutation response blocks dependent edits and cancellation until retained 
 
 ### Modified state and undo
 
-Grasshopper does not set the modified flag for some changes, including pivots and group colours. Hopper compares the definition before and after each edit in a transaction and sets the flag only if the saved content changed. The transaction still records one undo step when it completes. Outside a transaction, `moveComponent` sets the flag and records its own undo step only if the object's settled position changed.
+Grasshopper does not set the modified flag when code changes a pivot, so `moveComponent` sets it. It uses whole-pixel positions and does nothing if the object is already there. A transaction records one undo step for all its edits; outside a transaction, `moveComponent` records its own. Component ports and groups are rejected because Grasshopper positions them itself.
 
 ### Plugins that edit a definition while it saves
 

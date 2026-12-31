@@ -38,30 +38,26 @@ namespace rhino_zmq_poc
             if (!OpHelpers.TryResolveTarget(doc, param.TargetId, out var obj, out var err))
                 return $"moveComponent error: {err}";
 
-            if (obj.Attributes == null)
-                return $"moveComponent error: object '{param.TargetId}' has no canvas position";
+            // Grasshopper lays out component ports and groups itself, so a move would not last.
+            if (obj.Attributes?.IsTopLevel != true || obj is Grasshopper.Kernel.Special.GH_Group)
+                return $"moveComponent error: Grasshopper positions '{param.TargetId}' automatically; move its component or group members instead";
 
-            var topLevel = obj.Attributes.GetTopLevel;
-            topLevel.PerformLayout();
-            var before = obj.Attributes.Pivot;
-            var undo = doc.UndoUtil.CreatePivotEvent("Move component", obj);
-            obj.Attributes.Pivot = new System.Drawing.PointF(
+            // Use whole pixels, as Grasshopper's component layout does. Throws before any change if out of range.
+            System.Drawing.PointF target = GH_Convert.ToPoint(new System.Drawing.PointF(
                 (float)param.Position.X,
-                (float)param.Position.Y);
-
-            // Layout can round the pivot, so only the settled position shows whether the object moved.
-            topLevel.ExpireLayout();
-            topLevel.PerformLayout();
-            if (obj.Attributes.Pivot != before)
+                (float)param.Position.Y));
+            if (obj.Attributes.Pivot != target)
             {
-                // An agent transaction records the whole turn as one undo step.
-                if (!AgentTransaction.IsActive)
-                    doc.UndoUtil.RecordEvent(undo);
+                // A transaction records the whole turn as one undo step.
+                if (!AgentTransaction.IsBoundTo(doc))
+                    doc.UndoUtil.RecordPivotEvent("Move component", obj);
+                obj.Attributes.Pivot = target;
+                obj.Attributes.ExpireLayout();
                 doc.IsModified = true; // Grasshopper does not set this for a pivot change.
+                obj.OnDisplayExpired(true);
             }
-            obj.OnDisplayExpired(true);
 
-            return $"moveComponent: moved ({param.TargetId}) to ({param.Position.X}, {param.Position.Y})";
+            return $"moveComponent: moved ({param.TargetId}) to ({target.X}, {target.Y})";
         }
 
         public static void AddScriptInputParam(GH_Component comp, string name, IGH_Param param = null, string access = null, string dataMapping = null, bool? simplify = null, bool? reverse = null, string typeHint = null, int? insertIndex = null)
