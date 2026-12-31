@@ -179,19 +179,13 @@ function listArtifacts(outputDir, extensions) {
 function dotnetBuild(configuration) {
 	for (const projectFile of [GHA_PROJECT_FILE, RHP_PROJECT_FILE]) {
 		log(`Building ${projectFile} (${configuration}, ${targetFramework()})…`);
-		const buildArgs = ["build", projectFile, "-c", configuration, "-f", targetFramework()];
-		const first = spawnSync(
+		// Always restore: a stale graph would describe different dependencies than the package ships.
+		const built = spawnSync(
 			"dotnet",
-			[...buildArgs, "--no-restore"],
+			["build", projectFile, "-c", configuration, "-f", targetFramework()],
 			{ cwd: PACKAGE_ROOT, encoding: "utf8", stdio: "inherit" }
 		);
-		if (first.status === 0) continue;
-		const restored = spawnSync(
-			"dotnet",
-			buildArgs,
-			{ cwd: PACKAGE_ROOT, encoding: "utf8", stdio: "inherit" }
-		);
-		if (restored.status !== 0) fail(`dotnet build failed: ${projectFile}`);
+		if (built.status !== 0) fail(`dotnet build failed: ${projectFile}`);
 	}
 }
 
