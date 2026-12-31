@@ -189,6 +189,14 @@ public sealed class DocumentServiceTests : IDisposable
         Assert.Equal("DOCUMENT_CHANGED", response.GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
     }
+    [Fact] public void CallbackThatMovesTheDocumentToAnotherPathIsReportedAsUnsaved()
+    {
+        var service = new FakeService(); var target = service.Add(null, true); var observed = service.Describe(target);
+        service.OnWrite = () => { target.Revision++; service.WriteNative(target); target.Path = "copy.3dm"; };
+        var response = Manage(service, new { action = "close", documentId = observed.DocumentId, expectedStateToken = observed.StateToken, onUnsaved = "save", savePath = FilePath("callback-move") });
+        Assert.Equal("DOCUMENT_CHANGED", response.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
+    }
     [Fact] public void BackgroundSaveIsObservedWhenAnEarlierSubscriberDirtiesTheDocumentAgain()
     {
         var path = FilePath("background"); File.WriteAllText(path, "old");

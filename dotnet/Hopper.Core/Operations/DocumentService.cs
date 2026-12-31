@@ -227,7 +227,7 @@ public abstract class DocumentService<T> where T : class
         var rewritten = WrittenStamp != null && WrittenStamp != DocumentFiles.Stamp(path);
         if (rewritten || beforeWrite != TransitionFingerprint(doc)) {
             // HopperWire restyles wires on save, then saves again before Write returns.
-            if (!Modified(doc) && DocumentFiles.Same(path, PathOf(doc)) && FileHoldsLiveContent(doc, path)) {
+            if (!Modified(doc) && PathOf(doc) == path && FileHoldsLiveContent(doc, path)) {
                 effects[^1] = new("save", Id(doc), path, true, "A native callback changed the document during the save and saved those changes to the same file.");
                 return;
             }
