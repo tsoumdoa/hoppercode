@@ -189,6 +189,14 @@ public sealed class DocumentServiceTests : IDisposable
         Assert.Equal("DOCUMENT_CHANGED", response.GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
     }
+    [Fact] public void ContentThatCannotBeVerifiedAfterTheWriteStaysUnsaved()
+    {
+        var service = new FakeService(); var target = service.Add(null, true); var observed = service.Describe(target);
+        service.OnWrite = () => { target.Revision++; service.FailTransitionFingerprint = true; };
+        var response = Manage(service, new { action = "close", documentId = observed.DocumentId, expectedStateToken = observed.StateToken, onUnsaved = "save", savePath = FilePath("callback-unverifiable") });
+        Assert.False(response.GetProperty("ok").GetBoolean());
+        Assert.Equal(0, service.Closes); Assert.True(target.Dirty);
+    }
     [Fact] public void CallbackThatMovesTheDocumentToAnotherPathIsReportedAsUnsaved()
     {
         var service = new FakeService(); var target = service.Add(null, true); var observed = service.Describe(target);
@@ -212,7 +220,7 @@ public sealed class DocumentServiceTests : IDisposable
     private sealed class FakeDoc { public string Id = Guid.NewGuid().ToString(); public string? Path; public bool Dirty; public int Revision; public bool Initialized; }
     private sealed class FakeService : DocumentService<FakeDoc>
     {
-        private readonly List<FakeDoc> _documents = new(); public FakeDoc? Current; public int Boundaries; public int Writes; public bool FailClose; public int Creates; public int Closes; public Action? OnFinish; public Action? OnWrite; public int ExternalSaves;
+        private readonly List<FakeDoc> _documents = new(); public FakeDoc? Current; public int Boundaries; public int Writes; public bool FailClose; public int Creates; public int Closes; public Action? OnFinish; public Action? OnWrite; public int ExternalSaves; public bool FailTransitionFingerprint;
         public void WriteNative(FakeDoc doc) { File.WriteAllText(doc.Path!, "saved " + doc.Revision); doc.Dirty = false; }
         public FakeDoc Add(string? path, bool dirty) { var doc = new FakeDoc { Path = path, Dirty = dirty }; _documents.Add(doc); Current = doc; return doc; }
         protected override string Kind => "rhino";
@@ -225,6 +233,7 @@ public sealed class DocumentServiceTests : IDisposable
         protected override void InitializeHopper(FakeDoc doc) => doc.Initialized = true;
         protected override void MarkModified(FakeDoc doc) => doc.Dirty = true;
         protected override string Fingerprint(FakeDoc doc) => doc.Revision.ToString();
+        protected override string TransitionFingerprint(FakeDoc doc) => FailTransitionFingerprint ? throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "Simulated") : Fingerprint(doc);
         protected override bool FileHoldsLiveContent(FakeDoc doc, string path) => File.ReadAllText(path) == "saved " + doc.Revision;
         protected override void EndSegmentAfterExternalSave(FakeDoc doc) => ExternalSaves++;
         protected override object Settings(FakeDoc doc) => new { units = "Millimeters" };

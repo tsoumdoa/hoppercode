@@ -225,7 +225,10 @@ public abstract class DocumentService<T> where T : class
         effects[^1] = new("save", Id(doc), path, true);
         _files[Id(doc)] = (PathOf(doc), DocumentFiles.Stamp(PathOf(doc)));
         var rewritten = WrittenStamp != null && WrittenStamp != DocumentFiles.Stamp(path);
-        if (rewritten || beforeWrite != TransitionFingerprint(doc)) {
+        string afterWrite;
+        try { afterWrite = TransitionFingerprint(doc); }
+        catch { MarkModified(doc); throw; } // Unverifiable content must not look saved.
+        if (rewritten || beforeWrite != afterWrite) {
             // HopperWire restyles wires on save, then saves again before Write returns.
             if (!Modified(doc) && PathOf(doc) == path && FileHoldsLiveContent(doc, path)) {
                 effects[^1] = new("save", Id(doc), path, true, "A native callback changed the document during the save and saved those changes to the same file.");

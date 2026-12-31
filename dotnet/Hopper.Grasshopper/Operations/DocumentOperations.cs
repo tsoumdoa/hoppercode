@@ -61,13 +61,14 @@ internal sealed class GrasshopperDocumentOperations : DocumentService<GH_Documen
             saved.GetRootNode.RemoveChunk("Thumbnail"); // Added by the file writer, not by the document.
             // Reading normalizes values such as null strings, so give the live content the same round trip.
             var live = new GH_IO.Serialization.GH_Archive();
-            return live.Deserialize_Binary(TransitionContent(LiveArchive(doc)))
+            return live.Deserialize_Binary(TransitionContent(LiveArchive(doc, path)))
                 && live.Serialize_Binary().AsSpan().SequenceEqual(TransitionContent(saved));
         } catch { return false; } // The caller then reports the document as unsaved.
     }
-    private static GH_IO.Serialization.GH_Archive LiveArchive(GH_Document doc)
+    private static GH_IO.Serialization.GH_Archive LiveArchive(GH_Document doc, string? path = null)
     {
         var archive = new GH_IO.Serialization.GH_Archive();
+        if (path != null) archive.Path = path; // Some components, such as Image Sampler, write extra data when saved to a file.
         if (!archive.AppendObject(doc, "Definition"))
             throw new DocumentOperationException("STATE_VALIDATION_UNAVAILABLE", "Cannot serialize Grasshopper document content.");
         // Grasshopper drops an object whose Write throws, yet still reports success.
