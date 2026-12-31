@@ -23,7 +23,19 @@ namespace rhino_zmq_poc
             DocumentSession.ValidateSegment("grasshopper", args);
             if (mutates) _managedMutation = true;
         }
-        public static void AfterMutation() { if (_boundDocument != null && State.IsActive) { _lastAgentSnapshot = DocumentSnapshots.Serialize(_boundDocument); _lastPath = _boundDocument.FilePath; if (_lastAgentSnapshot == null) AbandonActive(); } _managedMutation = false; }
+        public static void AfterMutation()
+        {
+            if (_boundDocument != null && State.IsActive)
+            {
+                var before = _lastAgentSnapshot;
+                _lastAgentSnapshot = DocumentSnapshots.Serialize(_boundDocument);
+                _lastPath = _boundDocument.FilePath;
+                // Many Grasshopper setters, such as group colours, change saved content without setting the flag.
+                if (_lastAgentSnapshot == null) AbandonActive();
+                else if (!DocumentSnapshots.AreEqual(before, _lastAgentSnapshot)) _boundDocument.IsModified = true;
+            }
+            _managedMutation = false;
+        }
         public static void Reconcile() {
             if (!State.IsActive || _managedMutation) return;
             if (_lastAgentSnapshot == null || _boundDocument == null || _boundDocument != Instances.ActiveCanvas?.Document || _boundDocument.FilePath != _lastPath

@@ -74,6 +74,11 @@ export const PACKAGE_DENY_RULES = Object.freeze([
 		test: (path) => /(^|\/)Hopper\.Rhino\.Host\.dll$/i.test(path),
 	},
 	{
+		id: "rhino-drawing-assembly",
+		description: "Rhino supplies the working System.Drawing.Common and Microsoft.Win32.SystemEvents assemblies",
+		test: (path) => /(^|\/)(System\.Drawing\.Common|Microsoft\.Win32\.SystemEvents)\.dll$/i.test(path),
+	},
+	{
 		id: "tests",
 		description: "test files and test directories are not shipped",
 		test: (path) => /(^|\/)(__tests__|tests?)(\/|$)/i.test(path) || /\.(test|spec)\.[cm]?[jt]sx?$/i.test(path),

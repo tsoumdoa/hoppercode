@@ -38,7 +38,7 @@ throwaway model:
 
 - Save, close, and reopen a `.3dm` and a `.gh` or `.ghx` file; verify their contents.
 - Run a Python or C# edit and undo it; verify that the original geometry returns.
-- With HopperWire Auto on, move components so wire styles change, then save through
+- With HopperWire 0.7.2 or earlier and Auto on, move components so wire styles change, then save through
   Hopper; verify one successful save and a clean document. Repeat with the definition
   in the background and verify that Hopper reports the unsaved wire changes.
 - Attempt a failing graph edit; verify that it leaves the existing canvas intact.

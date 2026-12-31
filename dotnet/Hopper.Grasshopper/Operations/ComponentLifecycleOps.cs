@@ -38,11 +38,27 @@ namespace rhino_zmq_poc
             if (!OpHelpers.TryResolveTarget(doc, param.TargetId, out var obj, out var err))
                 return $"moveComponent error: {err}";
 
+            if (obj.Attributes == null)
+                return $"moveComponent error: object '{param.TargetId}' has no canvas position";
+
+            var topLevel = obj.Attributes.GetTopLevel;
+            topLevel.PerformLayout();
+            var before = obj.Attributes.Pivot;
+            var undo = doc.UndoUtil.CreatePivotEvent("Move component", obj);
             obj.Attributes.Pivot = new System.Drawing.PointF(
                 (float)param.Position.X,
                 (float)param.Position.Y);
 
-            obj.Attributes?.ExpireLayout();
+            // Layout can round the pivot, so only the settled position shows whether the object moved.
+            topLevel.ExpireLayout();
+            topLevel.PerformLayout();
+            if (obj.Attributes.Pivot != before)
+            {
+                // An agent transaction records the whole turn as one undo step.
+                if (!AgentTransaction.IsActive)
+                    doc.UndoUtil.RecordEvent(undo);
+                doc.IsModified = true; // Grasshopper does not set this for a pivot change.
+            }
             obj.OnDisplayExpired(true);
 
             return $"moveComponent: moved ({param.TargetId}) to ({param.Position.X}, {param.Position.Y})";
