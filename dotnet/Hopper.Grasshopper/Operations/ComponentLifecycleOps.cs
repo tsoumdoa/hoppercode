@@ -33,6 +33,19 @@ namespace rhino_zmq_poc
             return $"deleteComponent: removed ({param.TargetId})";
         }
 
+        // Native pivot replay leaves a saved document clean. Limit the correction to
+        // our own move records. Grasshopper reuses Object_Undo for redo.
+        private sealed class MoveUndoAction : Grasshopper.Kernel.Undo.Actions.GH_PivotAction
+        {
+            public MoveUndoAction(IGH_DocumentObject obj) : base(obj) { }
+
+            protected override void Object_Undo(GH_Document doc, IGH_DocumentObject obj)
+            {
+                base.Object_Undo(doc, obj);
+                doc.Modified();
+            }
+        }
+
         public static string MoveComponent(GH_Document doc, MoveComponentParams param)
         {
             if (!OpHelpers.TryResolveTarget(doc, param.TargetId, out var obj, out var err))
@@ -58,7 +71,7 @@ namespace rhino_zmq_poc
             {
                 // A transaction records the whole turn as one undo step.
                 if (!AgentTransaction.IsBoundTo(doc))
-                    doc.UndoUtil.RecordPivotEvent("Move component", obj);
+                    doc.UndoUtil.RecordEvent("Move component", new MoveUndoAction(obj));
                 obj.Attributes.Pivot = target;
                 obj.Attributes.ExpireLayout();
                 doc.IsModified = true; // Grasshopper does not set this for a pivot change.
